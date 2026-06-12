@@ -1,9 +1,9 @@
-const CACHE_NAME = "aave-liquidation-watch-v3";
+const CACHE_NAME = "aave-liquidation-watch-v4";
 const STATIC_ASSETS = [
   "/",
   "/index.html",
-  "/styles.css?v=20260612-3",
-  "/app.js?v=20260612-3",
+  "/styles.css?v=20260612-4",
+  "/app.js?v=20260612-4",
   "/manifest.webmanifest",
   "/assets/icon.svg"
 ];

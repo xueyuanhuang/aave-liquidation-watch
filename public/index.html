@@ -8,7 +8,7 @@
     <link rel="manifest" href="/manifest.webmanifest">
     <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
     <link rel="apple-touch-icon" href="/assets/icon.svg">
-    <link rel="stylesheet" href="/styles.css?v=20260612-3">
+    <link rel="stylesheet" href="/styles.css?v=20260612-4">
   </head>
   <body>
     <main class="app-shell">
@@ -71,10 +71,6 @@
           <button class="text-button" id="importAddressButton" type="button">读取</button>
         </div>
         <p class="metric-sub account-summary" id="accountSummary">可手动输入，也可以读取 BNB Chain Aave 仓位。</p>
-        <label class="field">
-          <span>名称</span>
-          <input id="positionLabel" type="text" maxlength="80" value="USDT 借 USDC">
-        </label>
         <div class="form-grid">
           <label class="field">
             <span>抵押资产</span>
@@ -179,7 +175,7 @@
       <section class="positions-panel">
         <div class="section-heading">
           <h2>已保存</h2>
-          <button class="text-button subtle" id="loadButton" type="button">同步</button>
+          <button class="text-button subtle" id="loadButton" type="button">清空</button>
         </div>
         <div id="positionsList" class="positions-list"></div>
       </section>
@@ -198,6 +194,6 @@
       </div>
     </dialog>
 
-    <script src="/app.js?v=20260612-3" type="module"></script>
+    <script src="/app.js?v=20260612-4" type="module"></script>
   </body>
 </html>

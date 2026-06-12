@@ -178,30 +178,8 @@ export async function onRequestGet(context) {
         debtPriceUsd
       },
       reserves: effectiveReserves,
-      calculation,
-      storage: {
-        enabled: isConfigured(env),
-        persisted: false
-      }
+      calculation
     };
-
-    const shouldPersist = url.searchParams.get("persist") === "1";
-    if (shouldPersist && isConfigured(env)) {
-      const ownerKey = cleanText(url.searchParams.get("ownerKey") || "", 160);
-      const positionId = cleanText(url.searchParams.get("positionId") || "", 80);
-      await persistSnapshots(env, {
-        marketKey: market.key,
-        blockNumber: blockNumber.toString(),
-        checkedAt,
-        collateral,
-        debt,
-        calculation,
-        input: responsePayload.input,
-        ownerKey,
-        positionId
-      });
-      responsePayload.storage.persisted = true;
-    }
 
     return json(responsePayload, 200, Number(env.RISK_CACHE_SECONDS || 10));
   } catch (error) {
@@ -322,94 +300,6 @@ function calculateRisk({ collateral, debt, collateralAmount, debtAmount, targetH
   };
 }
 
-async function persistSnapshots(env, payload) {
-  const reservesTable = env.SUPABASE_TABLE_RESERVE_SNAPSHOTS || "aave_reserve_snapshots";
-  const riskTable = env.SUPABASE_TABLE_RISK_SNAPSHOTS || "aave_risk_snapshots";
-  const reserveRows = [payload.collateral, payload.debt].map((reserve) => ({
-    market_key: payload.marketKey,
-    block_number: payload.blockNumber,
-    asset_symbol: reserve.symbol,
-    underlying_address: reserve.underlying,
-    price_usd: n(reserve.priceUsd),
-    ltv_bps: reserve.ltvBps,
-    liquidation_threshold_bps: reserve.liquidationThresholdBps,
-    liquidation_bonus_bps: reserve.liquidationBonusBps,
-    reserve_factor_bps: reserve.reserveFactorBps,
-    liquidation_protocol_fee_bps: reserve.liquidationProtocolFeeBps,
-    usage_as_collateral_enabled: reserve.usageAsCollateralEnabled,
-    borrowing_enabled: reserve.borrowingEnabled,
-    stable_borrow_rate_enabled: reserve.stableBorrowRateEnabled,
-    is_active: reserve.isActive,
-    is_frozen: reserve.isFrozen,
-    is_paused: reserve.isPaused,
-    supply_cap: reserve.supplyCap,
-    borrow_cap: reserve.borrowCap,
-    liquidity_rate_pct: n(reserve.liquidityRatePct),
-    variable_borrow_rate_pct: n(reserve.variableBorrowRatePct),
-    raw: reserve,
-    captured_at: payload.checkedAt
-  }));
-  await supabaseFetch(env, reservesTable, {
-    method: "POST",
-    body: reserveRows,
-    prefer: "return=minimal"
-  });
-
-  await supabaseFetch(env, riskTable, {
-    method: "POST",
-    body: {
-      position_id: isUuid(payload.positionId) ? payload.positionId : null,
-      owner_key: payload.ownerKey || null,
-      market_key: payload.marketKey,
-      collateral_symbol: payload.input.collateralSymbol,
-      debt_symbol: payload.input.debtSymbol,
-      collateral_amount: n(payload.input.collateralAmount),
-      debt_amount: n(payload.input.debtAmount),
-      collateral_price_usd: n(payload.collateral.priceUsd),
-      debt_price_usd: n(payload.debt.priceUsd),
-      ltv_bps: payload.collateral.ltvBps,
-      liquidation_threshold_bps: payload.collateral.liquidationThresholdBps,
-      liquidation_bonus_bps: payload.collateral.liquidationBonusBps,
-      health_factor: n(payload.calculation.healthFactor),
-      debt_value_usd: n(payload.calculation.debtValueUsd),
-      collateral_value_usd: n(payload.calculation.collateralValueUsd),
-      max_borrow_value_usd: n(payload.calculation.maxBorrowValueUsd),
-      liquidation_debt_value_usd: n(payload.calculation.liquidationDebtValueUsd),
-      available_borrow_value_usd: n(payload.calculation.availableBorrowValueUsd),
-      current_debt_to_collateral_price: n(payload.calculation.currentDebtToCollateralPrice),
-      liquidation_debt_to_collateral_price: n(payload.calculation.liquidationDebtToCollateralPrice),
-      current_collateral_to_debt_price: n(payload.calculation.currentCollateralToDebtPrice),
-      liquidation_collateral_to_debt_price: n(payload.calculation.liquidationCollateralToDebtPrice),
-      debt_relative_price_buffer_pct: n(payload.calculation.debtRelativePriceBufferPct),
-      collateral_relative_price_buffer_pct: n(payload.calculation.collateralRelativePriceBufferPct),
-      captured_at: payload.checkedAt
-    },
-    prefer: "return=minimal"
-  });
-}
-
-async function supabaseFetch(env, path, options = {}) {
-  const url = `${env.SUPABASE_URL.replace(/\/$/, "")}/rest/v1/${path}`;
-  const headers = {
-    apikey: env.SUPABASE_SERVICE_ROLE_KEY,
-    authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
-    "content-type": "application/json"
-  };
-  if (options.prefer) headers.prefer = options.prefer;
-  const response = await fetch(url, {
-    method: options.method || "GET",
-    headers,
-    body: options.body ? JSON.stringify(options.body) : undefined
-  });
-  if (!response.ok) {
-    const body = await response.text();
-    throw new Error(`supabase_failed ${response.status}: ${body.slice(0, 300)}`);
-  }
-  if (response.status === 204) return [];
-  const text = await response.text();
-  return text ? JSON.parse(text) : [];
-}
-
 function json(payload, status = 200, cacheSeconds = 0) {
   const headers = { ...jsonHeaders };
   if (cacheSeconds > 0) headers["cache-control"] = `public, max-age=${cacheSeconds}`;
@@ -471,20 +361,4 @@ function riskStatus(healthFactor, debtAmount) {
   if (healthFactor < 1.1) return "critical";
   if (healthFactor < 1.25) return "warning";
   return "healthy";
-}
-
-function isConfigured(env) {
-  return Boolean(env.SUPABASE_URL && env.SUPABASE_SERVICE_ROLE_KEY);
-}
-
-function cleanText(value, maxLength) {
-  return String(value || "").trim().slice(0, maxLength);
-}
-
-function isUuid(value) {
-  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(value || ""));
-}
-
-function n(value) {
-  return Number.isFinite(value) ? value : null;
 }

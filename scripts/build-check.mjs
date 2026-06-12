@@ -9,8 +9,6 @@ const requiredFiles = [
   "public/service-worker.js",
   "functions/api/account.js",
   "functions/api/risk.js",
-  "functions/api/positions.js",
-  "supabase/schema.sql",
   "wrangler.toml"
 ];
 
@@ -24,8 +22,7 @@ const filesToCheck = [
   "public/app.js",
   "public/service-worker.js",
   "functions/api/account.js",
-  "functions/api/risk.js",
-  "functions/api/positions.js"
+  "functions/api/risk.js"
 ];
 
 for (const file of filesToCheck) {

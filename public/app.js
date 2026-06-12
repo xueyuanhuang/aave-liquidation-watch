@@ -15,7 +15,6 @@ const els = {
   liquidationRelativePrice: document.querySelector("#liquidationRelativePrice"),
   currentRelativePrice: document.querySelector("#currentRelativePrice"),
   priceBuffer: document.querySelector("#priceBuffer"),
-  positionLabel: document.querySelector("#positionLabel"),
   collateralSymbol: document.querySelector("#collateralSymbol"),
   debtSymbol: document.querySelector("#debtSymbol"),
   collateralAmount: document.querySelector("#collateralAmount"),
@@ -49,7 +48,6 @@ els.collateralPriceLabel = document.querySelector("#collateralPriceLabel");
 els.debtPriceLabel = document.querySelector("#debtPriceLabel");
 
 const state = {
-  ownerKey: getOwnerKey(),
   currentPositionId: "",
   relativeDirection: "debt-collateral",
   lastData: null,
@@ -66,14 +64,13 @@ function init() {
   renderPositions();
   bindEvents();
   refreshRisk();
-  loadPositions();
   registerServiceWorker();
 }
 
 function bindEvents() {
-  els.refreshButton.addEventListener("click", () => refreshRisk({ persist: true }));
+  els.refreshButton.addEventListener("click", () => refreshRisk());
   els.saveButton.addEventListener("click", savePosition);
-  els.loadButton.addEventListener("click", loadPositions);
+  els.loadButton.addEventListener("click", clearSavedPositions);
   els.importAddressButton.addEventListener("click", importAddressPosition);
   els.relativeDirectionButton.addEventListener("click", toggleRelativeDirection);
   els.liquidationDetailButton.addEventListener("click", openCalculationDialog);
@@ -103,10 +100,9 @@ function bindEvents() {
       refreshRisk();
     }, 450));
   }
-  els.positionLabel.addEventListener("input", saveDraft);
 }
 
-async function refreshRisk(options = {}) {
+async function refreshRisk() {
   setStatus("loading", "读取 Aave 参数和 Oracle 价格");
   const params = new URLSearchParams({
     market: "bnb-v3",
@@ -122,12 +118,6 @@ async function refreshRisk(options = {}) {
   if (els.debtPriceUsd.value.trim()) {
     params.set("debtPriceUsd", cleanNumberInput(els.debtPriceUsd.value));
   }
-  if (options.persist) {
-    params.set("persist", "1");
-    params.set("ownerKey", state.ownerKey);
-    if (state.currentPositionId) params.set("positionId", state.currentPositionId);
-  }
-
   try {
     const response = await fetch(`/api/risk?${params.toString()}`, {
       headers: { accept: "application/json" }
@@ -196,8 +186,7 @@ function renderRisk(data) {
   if (!els.debtPriceUsd.value.trim() && debt.oraclePriceUsd) {
     els.debtPriceUsd.placeholder = formatNumber(debt.oraclePriceUsd, 6);
   }
-  const stored = data.storage?.persisted ? "，已写入快照" : "";
-  setStatus(status, `${data.market.label}${stored}`);
+  setStatus(status, data.market.label);
   renderCalculationDetails(data);
   drawRiskChart(calc);
 }
@@ -345,7 +334,6 @@ async function importAddressPosition() {
       return;
     }
     state.currentPositionId = "";
-    els.positionLabel.value = `${data.suggested.collateralSymbol} 借 ${data.suggested.debtSymbol}`;
     els.collateralSymbol.value = data.suggested.collateralSymbol;
     els.debtSymbol.value = data.suggested.debtSymbol;
     els.collateralAmount.value = trimNumber(data.suggested.collateralAmount);
@@ -366,54 +354,33 @@ function renderAccountSummary(data) {
   els.accountSummary.textContent = `链上 HF ${formatNumber(data.account.healthFactor, 3)}，抵押 ${supplied}，借款 ${borrowed}`;
 }
 
-async function savePosition() {
+function savePosition() {
   const position = currentPositionPayload();
-  upsertLocalPosition({ ...position, id: state.currentPositionId || `local-${Date.now()}` });
+  const savedPosition = {
+    ...position,
+    id: state.currentPositionId || `local-${Date.now()}`,
+    updatedAt: new Date().toISOString()
+  };
+  state.currentPositionId = savedPosition.id;
+  upsertLocalPosition(savedPosition);
   renderPositions();
-  setStatus("loading", "保存仓位");
-  try {
-    const response = await fetch("/api/positions", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(position)
-    });
-    const data = await response.json();
-    if (data.ok && data.position) {
-      state.currentPositionId = data.position.id;
-      upsertLocalPosition(data.position);
-      renderPositions();
-      await refreshRisk({ persist: true });
-      setStatus("healthy", "已保存到 Supabase");
-      return;
-    }
-    setStatus("warning", "已保存到本机");
-  } catch (error) {
-    console.error(error);
-    setStatus("warning", "已保存到本机");
-  }
+  saveDraft();
+  setStatus("healthy", "已保存到本机");
 }
 
-async function loadPositions() {
+function clearSavedPositions() {
+  state.positions = [];
+  state.currentPositionId = "";
+  saveLocalPositions(state.positions);
+  saveDraft();
   renderPositions();
-  try {
-    const params = new URLSearchParams({ ownerKey: state.ownerKey });
-    const response = await fetch(`/api/positions?${params.toString()}`);
-    const data = await response.json();
-    if (data.ok && Array.isArray(data.positions)) {
-      state.positions = mergePositions(data.positions, state.positions);
-      saveLocalPositions(state.positions);
-      renderPositions();
-    }
-  } catch (error) {
-    console.warn(error);
-  }
+  setStatus("healthy", "已清空本机保存");
 }
 
 function currentPositionPayload() {
   return {
-    ownerKey: state.ownerKey,
     positionId: state.currentPositionId,
-    label: els.positionLabel.value.trim() || "Aave Position",
+    label: formatPositionLabel(els.collateralSymbol.value, els.debtSymbol.value),
     marketKey: "bnb-v3",
     collateralSymbol: els.collateralSymbol.value,
     debtSymbol: els.debtSymbol.value,
@@ -435,7 +402,7 @@ function renderPositions() {
     button.className = "position-row";
     button.innerHTML = `
       <span>
-        <strong>${escapeHtml(position.label || "Aave Position")}</strong>
+        <strong>${escapeHtml(formatPositionLabel(position.collateralSymbol, position.debtSymbol))}</strong>
         <span>${escapeHtml(position.collateralSymbol)} ${formatCompact(position.collateralAmount)} / ${escapeHtml(position.debtSymbol)} ${formatCompact(position.debtAmount)}</span>
       </span>
       <span class="pill">${escapeHtml(position.marketKey || "bnb-v3")}</span>
@@ -446,8 +413,7 @@ function renderPositions() {
 }
 
 function applyPosition(position) {
-  state.currentPositionId = position.id?.startsWith("local-") ? "" : position.id || "";
-  els.positionLabel.value = position.label || "Aave Position";
+  state.currentPositionId = position.id || "";
   els.collateralSymbol.value = position.collateralSymbol || "USDT";
   els.debtSymbol.value = position.debtSymbol || "USDC";
   els.collateralAmount.value = String(position.collateralAmount ?? 1000);
@@ -540,20 +506,9 @@ function riskLabel(status, healthFactor) {
   return "等待计算";
 }
 
-function getOwnerKey() {
-  const key = localStorage.getItem("aave-liquidation-owner-key");
-  if (key) return key;
-  const bytes = new Uint8Array(24);
-  crypto.getRandomValues(bytes);
-  const created = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
-  localStorage.setItem("aave-liquidation-owner-key", created);
-  return created;
-}
-
 function hydrateLocalDraft() {
   try {
     const draft = JSON.parse(localStorage.getItem("aave-liquidation-draft") || "{}");
-    if (draft.label) els.positionLabel.value = draft.label;
     if (draft.accountAddress) els.accountAddress.value = draft.accountAddress;
     if (draft.collateralSymbol) els.collateralSymbol.value = draft.collateralSymbol;
     if (draft.debtSymbol) els.debtSymbol.value = draft.debtSymbol;
@@ -574,7 +529,6 @@ function hydrateLocalDraft() {
 function saveDraft() {
   localStorage.setItem("aave-liquidation-draft", JSON.stringify({
     positionId: state.currentPositionId,
-    label: els.positionLabel.value,
     accountAddress: els.accountAddress.value,
     collateralSymbol: els.collateralSymbol.value,
     debtSymbol: els.debtSymbol.value,
@@ -603,6 +557,10 @@ function saveLocalPositions(positions) {
 function upsertLocalPosition(position) {
   state.positions = mergePositions([position], state.positions);
   saveLocalPositions(state.positions);
+}
+
+function formatPositionLabel(collateralSymbol, debtSymbol) {
+  return `${collateralSymbol || "抵押资产"} 抵押 / 借 ${debtSymbol || "借款资产"}`;
 }
 
 function mergePositions(primary, fallback) {
