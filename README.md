@@ -2,6 +2,14 @@
 
 Mobile-first PWA for checking Aave liquidation risk, especially relative-price risk such as USDT collateral against USDC debt.
 
+## Features
+
+- Read live Aave V3 BNB Chain reserve parameters and Oracle prices
+- Calculate health factor, max borrow, target-HF borrow, and liquidation relative price
+- Import an Aave BNB Chain wallet address and prefill a single collateral / single debt position
+- Simulate collateral and debt prices manually while preserving the Oracle default
+- Save positions and calculation snapshots to Supabase when configured
+
 ## Stack
 
 - Cloudflare Pages static frontend and Pages Functions
