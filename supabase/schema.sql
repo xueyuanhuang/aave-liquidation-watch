@@ -84,3 +84,9 @@ create index if not exists aave_risk_snapshots_owner_time_idx
 alter table public.aave_positions enable row level security;
 alter table public.aave_reserve_snapshots enable row level security;
 alter table public.aave_risk_snapshots enable row level security;
+
+grant usage on schema public to service_role;
+grant select, insert, update, delete on table public.aave_positions to service_role;
+grant select, insert, update, delete on table public.aave_reserve_snapshots to service_role;
+grant select, insert, update, delete on table public.aave_risk_snapshots to service_role;
+grant usage, select on all sequences in schema public to service_role;
