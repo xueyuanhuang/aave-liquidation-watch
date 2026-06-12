@@ -8,7 +8,7 @@
     <link rel="manifest" href="/manifest.webmanifest">
     <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
     <link rel="apple-touch-icon" href="/assets/icon.svg">
-    <link rel="stylesheet" href="/styles.css?v=20260612-1">
+    <link rel="stylesheet" href="/styles.css?v=20260612-2">
   </head>
   <body>
     <main class="app-shell">
@@ -37,10 +37,10 @@
       </section>
 
       <section class="relative-panel">
-        <div>
-          <p class="metric-label" id="relativePairLabel">USDC / USDT 清算价</p>
-          <p class="relative-price" id="liquidationRelativePrice">--</p>
-        </div>
+        <button class="relative-price-button" id="liquidationDetailButton" type="button" aria-haspopup="dialog">
+          <span class="metric-label" id="relativePairLabel">USDC / USDT 清算价</span>
+          <span class="relative-price" id="liquidationRelativePrice">--</span>
+        </button>
         <div class="relative-grid">
           <div>
             <span>当前相对价</span>
@@ -180,6 +180,19 @@
       </section>
     </main>
 
-    <script src="/app.js?v=20260612-1" type="module"></script>
+    <dialog class="calculation-dialog" id="calculationDialog" aria-labelledby="calculationDialogTitle">
+      <div class="dialog-card">
+        <div class="dialog-heading">
+          <div>
+            <p class="eyebrow">Liquidation Math</p>
+            <h2 id="calculationDialogTitle">清算价计算过程</h2>
+          </div>
+          <button class="icon-button small" id="closeCalculationDialog" type="button" aria-label="关闭">×</button>
+        </div>
+        <div id="calculationDetail" class="calculation-detail"></div>
+      </div>
+    </dialog>
+
+    <script src="/app.js?v=20260612-2" type="module"></script>
   </body>
 </html>

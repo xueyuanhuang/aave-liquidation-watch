@@ -10,6 +10,7 @@ const els = {
   riskLabel: document.querySelector("#riskLabel"),
   riskCanvas: document.querySelector("#riskCanvas"),
   relativePairLabel: document.querySelector("#relativePairLabel"),
+  liquidationDetailButton: document.querySelector("#liquidationDetailButton"),
   liquidationRelativePrice: document.querySelector("#liquidationRelativePrice"),
   currentRelativePrice: document.querySelector("#currentRelativePrice"),
   priceBuffer: document.querySelector("#priceBuffer"),
@@ -33,7 +34,10 @@ const els = {
   collateralOraclePrice: document.querySelector("#collateralOraclePrice"),
   debtOracleLabel: document.querySelector("#debtOracleLabel"),
   debtOraclePrice: document.querySelector("#debtOraclePrice"),
-  positionsList: document.querySelector("#positionsList")
+  positionsList: document.querySelector("#positionsList"),
+  calculationDialog: document.querySelector("#calculationDialog"),
+  closeCalculationDialog: document.querySelector("#closeCalculationDialog"),
+  calculationDetail: document.querySelector("#calculationDetail")
 };
 
 els.accountAddress = document.querySelector("#accountAddress");
@@ -69,6 +73,13 @@ function bindEvents() {
   els.saveButton.addEventListener("click", savePosition);
   els.loadButton.addEventListener("click", loadPositions);
   els.importAddressButton.addEventListener("click", importAddressPosition);
+  els.liquidationDetailButton.addEventListener("click", openCalculationDialog);
+  els.closeCalculationDialog.addEventListener("click", () => els.calculationDialog.close());
+  els.calculationDialog.addEventListener("click", (event) => {
+    if (event.target === els.calculationDialog) {
+      els.calculationDialog.close();
+    }
+  });
   els.resetPricesButton.addEventListener("click", () => {
     els.collateralPriceUsd.value = "";
     els.debtPriceUsd.value = "";
@@ -149,6 +160,8 @@ function renderRisk(data) {
   els.liquidationRelativePrice.textContent = calc.liquidationDebtToCollateralPrice == null
     ? "--"
     : formatNumber(calc.liquidationDebtToCollateralPrice, 6);
+  els.liquidationDetailButton.disabled = calc.liquidationDebtToCollateralPrice == null;
+  els.liquidationDetailButton.setAttribute("aria-label", `${input.debtSymbol} 对 ${input.collateralSymbol} 清算价计算过程`);
   els.currentRelativePrice.textContent = calc.currentDebtToCollateralPrice == null
     ? "--"
     : formatNumber(calc.currentDebtToCollateralPrice, 6);
@@ -179,7 +192,80 @@ function renderRisk(data) {
   }
   const stored = data.storage?.persisted ? "，已写入快照" : "";
   setStatus(status, `${data.market.label}${stored}`);
+  renderCalculationDetails(data);
   drawRiskChart(calc);
+}
+
+function openCalculationDialog() {
+  if (!state.lastData || els.liquidationDetailButton.disabled) return;
+  renderCalculationDetails(state.lastData);
+  if (typeof els.calculationDialog.showModal === "function") {
+    els.calculationDialog.showModal();
+  } else {
+    els.calculationDialog.setAttribute("open", "");
+  }
+}
+
+function renderCalculationDetails(data) {
+  const calc = data.calculation;
+  const input = data.input;
+  const collateral = data.reserves[input.collateralSymbol];
+  const debt = data.reserves[input.debtSymbol];
+  const collateralAmount = Number(input.collateralAmount);
+  const debtAmount = Number(input.debtAmount);
+  const liquidationThreshold = collateral.liquidationThresholdBps / 10000;
+  const liquidationRelative = calc.liquidationDebtToCollateralPrice;
+  const currentRelative = calc.currentDebtToCollateralPrice;
+  const healthFactor = calc.healthFactor;
+  const buffer = calc.debtRelativePriceBufferPct;
+
+  if (!Number.isFinite(debtAmount) || debtAmount <= 0 || liquidationRelative == null) {
+    els.calculationDetail.innerHTML = `<p class="dialog-note">当前没有有效借款，暂时没有清算相对价。</p>`;
+    return;
+  }
+
+  const collateralSymbol = escapeHtml(input.collateralSymbol);
+  const debtSymbol = escapeHtml(input.debtSymbol);
+  const formulaLine = `${formatFormulaNumber(collateralAmount)} × ${formatPercent(liquidationThreshold)} ÷ ${formatFormulaNumber(debtAmount)}`;
+  const hfCheck = currentRelative == null || healthFactor == null
+    ? "--"
+    : `${formatFormulaNumber(liquidationRelative, 6)} ÷ ${formatFormulaNumber(currentRelative, 6)} = ${formatFormulaNumber(healthFactor, 6)}`;
+
+  els.calculationDetail.innerHTML = `
+    <div class="formula-box">
+      <span>触发条件</span>
+      <strong>HF = 抵押价值 × 清算阈值 ÷ 借款价值 = 1</strong>
+    </div>
+    <div class="formula-box">
+      <span>${debtSymbol} / ${collateralSymbol} 清算价</span>
+      <strong>抵押数量 × 清算阈值 ÷ 借款数量</strong>
+    </div>
+    <div class="calculation-rows">
+      ${detailRow("抵押数量", `${formatFormulaNumber(collateralAmount)} ${collateralSymbol}`)}
+      ${detailRow("借款数量", `${formatFormulaNumber(debtAmount)} ${debtSymbol}`)}
+      ${detailRow("清算阈值", `${formatPercent(liquidationThreshold)}，来自 Aave ${collateralSymbol} 抵押参数`)}
+      ${detailRow("代入公式", formulaLine)}
+      ${detailRow("清算相对价", formatFormulaNumber(liquidationRelative, 6))}
+      ${detailRow("当前相对价", `${formatFormulaNumber(currentRelative, 6)} = ${debtSymbol} Oracle ÷ ${collateralSymbol} Oracle`)}
+      ${detailRow("当前缓冲", buffer == null ? "--" : `${formatFormulaNumber(buffer, 2)}%`)}
+      ${detailRow("HF 校验", hfCheck)}
+    </div>
+    <p class="dialog-note">
+      这个数表示 ${debtSymbol} 相对 ${collateralSymbol} 涨到 ${formatFormulaNumber(liquidationRelative, 6)} 时，HF 会到 1。清算奖励影响清算人的折价，不参与这条触发价公式。
+    </p>
+    <p class="dialog-note muted">
+      当前价格来源：${collateralSymbol} ${escapeHtml(formatPriceSource(collateral))}，${debtSymbol} ${escapeHtml(formatPriceSource(debt))}。
+    </p>
+  `;
+}
+
+function detailRow(label, value) {
+  return `
+    <div>
+      <span>${escapeHtml(label)}</span>
+      <strong>${escapeHtml(value)}</strong>
+    </div>
+  `;
 }
 
 async function importAddressPosition() {
@@ -478,6 +564,19 @@ function formatNumber(value, digits = 2) {
     maximumFractionDigits: digits,
     minimumFractionDigits: value < 1 && value > 0 ? Math.min(digits, 2) : 0
   }).format(Number(value));
+}
+
+function formatFormulaNumber(value, digits = 8) {
+  if (value == null || !Number.isFinite(Number(value))) return "--";
+  return new Intl.NumberFormat("en-US", {
+    maximumFractionDigits: digits,
+    minimumFractionDigits: 0
+  }).format(Number(value));
+}
+
+function formatPercent(value) {
+  if (value == null || !Number.isFinite(Number(value))) return "--";
+  return `${formatFormulaNumber(Number(value) * 100, 4)}%`;
 }
 
 function formatUsd(value, digits = 2) {
