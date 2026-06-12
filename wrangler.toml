@@ -1,0 +1,12 @@
+name = "aave-liquidation-watch"
+compatibility_date = "2026-06-12"
+pages_build_output_dir = "public"
+
+[vars]
+DEFAULT_MARKET = "bnb-v3"
+RISK_CACHE_SECONDS = "10"
+POSITION_LIMIT = "20"
+SUPABASE_TABLE_POSITIONS = "aave_positions"
+SUPABASE_TABLE_RESERVE_SNAPSHOTS = "aave_reserve_snapshots"
+SUPABASE_TABLE_RISK_SNAPSHOTS = "aave_risk_snapshots"
+BSC_RPC_URL = "https://bsc-dataseed.binance.org"

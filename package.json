@@ -1,0 +1,23 @@
+{
+  "name": "aave-liquidation-watch",
+  "version": "0.1.0",
+  "private": false,
+  "description": "Mobile-first PWA for monitoring Aave liquidation risk and relative liquidation prices.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "node scripts/build-check.mjs",
+    "dev": "wrangler pages dev public --compatibility-date=2026-06-12",
+    "deploy": "wrangler pages deploy public --project-name=aave-liquidation-watch"
+  },
+  "dependencies": {
+    "@bgd-labs/aave-address-book": "^4.44.22",
+    "viem": "^2.44.0"
+  },
+  "devDependencies": {
+    "wrangler": "^4.99.0"
+  }
+}

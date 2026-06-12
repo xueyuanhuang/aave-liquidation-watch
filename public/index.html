@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#f6f4ee">
+    <title>Aave 清算观察</title>
+    <link rel="manifest" href="/manifest.webmanifest">
+    <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
+    <link rel="apple-touch-icon" href="/assets/icon.svg">
+    <link rel="stylesheet" href="/styles.css?v=20260612-1">
+  </head>
+  <body>
+    <main class="app-shell">
+      <header class="topbar">
+        <div>
+          <p class="eyebrow">Aave V3 BNB Chain</p>
+          <h1>Aave 清算观察</h1>
+        </div>
+        <button class="icon-button" id="refreshButton" type="button" aria-label="刷新">
+          <span aria-hidden="true">↻</span>
+        </button>
+      </header>
+
+      <section class="status-strip" id="statusStrip">
+        <span id="statusDot" class="status-dot"></span>
+        <span id="statusText">准备读取链上参数</span>
+      </section>
+
+      <section class="risk-hero" aria-live="polite">
+        <div>
+          <p class="metric-label">Health Factor</p>
+          <p class="hf-value" id="healthFactor">--</p>
+          <p class="metric-sub" id="riskLabel">等待计算</p>
+        </div>
+        <canvas id="riskCanvas" width="340" height="160" aria-label="清算缓冲图"></canvas>
+      </section>
+
+      <section class="relative-panel">
+        <div>
+          <p class="metric-label" id="relativePairLabel">USDC / USDT 清算价</p>
+          <p class="relative-price" id="liquidationRelativePrice">--</p>
+        </div>
+        <div class="relative-grid">
+          <div>
+            <span>当前相对价</span>
+            <strong id="currentRelativePrice">--</strong>
+          </div>
+          <div>
+            <span>缓冲</span>
+            <strong id="priceBuffer">--</strong>
+          </div>
+        </div>
+      </section>
+
+      <section class="input-panel">
+        <div class="section-heading">
+          <h2>仓位</h2>
+          <button class="text-button" id="saveButton" type="button">保存</button>
+        </div>
+        <div class="address-row">
+          <label class="field address-field">
+            <span>钱包地址</span>
+            <input id="accountAddress" type="text" autocomplete="off" placeholder="0x...">
+          </label>
+          <button class="text-button" id="importAddressButton" type="button">读取</button>
+        </div>
+        <p class="metric-sub account-summary" id="accountSummary">可手动输入，也可以读取 BNB Chain Aave 仓位。</p>
+        <label class="field">
+          <span>名称</span>
+          <input id="positionLabel" type="text" maxlength="80" value="USDT 借 USDC">
+        </label>
+        <div class="form-grid">
+          <label class="field">
+            <span>抵押资产</span>
+            <select id="collateralSymbol"></select>
+          </label>
+          <label class="field">
+            <span>借款资产</span>
+            <select id="debtSymbol"></select>
+          </label>
+        </div>
+        <div class="form-grid">
+          <label class="field">
+            <span>抵押数量</span>
+            <input id="collateralAmount" inputmode="decimal" autocomplete="off" value="1000">
+          </label>
+          <label class="field">
+            <span>借款数量</span>
+            <input id="debtAmount" inputmode="decimal" autocomplete="off" value="650">
+          </label>
+        </div>
+        <label class="field">
+          <span>目标 HF</span>
+          <input id="targetHealthFactor" inputmode="decimal" autocomplete="off" value="1.20">
+        </label>
+        <div class="section-heading compact">
+          <h2>价格模拟</h2>
+          <button class="text-button subtle" id="resetPricesButton" type="button">用 Oracle</button>
+        </div>
+        <div class="form-grid">
+          <label class="field">
+            <span id="collateralPriceLabel">USDT 价格</span>
+            <input id="collateralPriceUsd" inputmode="decimal" autocomplete="off" placeholder="Oracle">
+          </label>
+          <label class="field">
+            <span id="debtPriceLabel">USDC 价格</span>
+            <input id="debtPriceUsd" inputmode="decimal" autocomplete="off" placeholder="Oracle">
+          </label>
+        </div>
+      </section>
+
+      <section class="metric-grid">
+        <article class="metric-card">
+          <span>LTV 可借上限</span>
+          <strong id="maxBorrow">--</strong>
+        </article>
+        <article class="metric-card">
+          <span>目标 HF 可借</span>
+          <strong id="targetBorrow">--</strong>
+        </article>
+        <article class="metric-card">
+          <span>当前债务价值</span>
+          <strong id="debtValue">--</strong>
+        </article>
+        <article class="metric-card">
+          <span>抵押价值</span>
+          <strong id="collateralValue">--</strong>
+        </article>
+      </section>
+
+      <section class="params-panel">
+        <div class="section-heading">
+          <h2>Aave 参数</h2>
+          <span id="blockNumber">--</span>
+        </div>
+        <div class="params-grid">
+          <div>
+            <span>抵押 LTV</span>
+            <strong id="ltv">--</strong>
+          </div>
+          <div>
+            <span>清算阈值</span>
+            <strong id="liquidationThreshold">--</strong>
+          </div>
+          <div>
+            <span>清算奖励</span>
+            <strong id="liquidationBonus">--</strong>
+          </div>
+          <div>
+            <span>借款利率</span>
+            <strong id="borrowRate">--</strong>
+          </div>
+        </div>
+      </section>
+
+      <section class="oracle-panel">
+        <div class="section-heading">
+          <h2>Oracle</h2>
+          <span id="checkedAt">--</span>
+        </div>
+        <div class="params-grid">
+          <div>
+            <span id="collateralOracleLabel">USDT</span>
+            <strong id="collateralOraclePrice">--</strong>
+          </div>
+          <div>
+            <span id="debtOracleLabel">USDC</span>
+            <strong id="debtOraclePrice">--</strong>
+          </div>
+        </div>
+      </section>
+
+      <section class="positions-panel">
+        <div class="section-heading">
+          <h2>已保存</h2>
+          <button class="text-button subtle" id="loadButton" type="button">同步</button>
+        </div>
+        <div id="positionsList" class="positions-list"></div>
+      </section>
+    </main>
+
+    <script src="/app.js?v=20260612-1" type="module"></script>
+  </body>
+</html>
