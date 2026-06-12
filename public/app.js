@@ -10,6 +10,7 @@ const els = {
   riskLabel: document.querySelector("#riskLabel"),
   riskCanvas: document.querySelector("#riskCanvas"),
   relativePairLabel: document.querySelector("#relativePairLabel"),
+  relativeDirectionButton: document.querySelector("#relativeDirectionButton"),
   liquidationDetailButton: document.querySelector("#liquidationDetailButton"),
   liquidationRelativePrice: document.querySelector("#liquidationRelativePrice"),
   currentRelativePrice: document.querySelector("#currentRelativePrice"),
@@ -50,6 +51,7 @@ els.debtPriceLabel = document.querySelector("#debtPriceLabel");
 const state = {
   ownerKey: getOwnerKey(),
   currentPositionId: "",
+  relativeDirection: "debt-collateral",
   lastData: null,
   positions: loadLocalPositions(),
   assetOptions: ["Cake", "WBNB", "BTCB", "ETH", "USDC", "USDT", "FDUSD", "wstETH"]
@@ -73,6 +75,7 @@ function bindEvents() {
   els.saveButton.addEventListener("click", savePosition);
   els.loadButton.addEventListener("click", loadPositions);
   els.importAddressButton.addEventListener("click", importAddressPosition);
+  els.relativeDirectionButton.addEventListener("click", toggleRelativeDirection);
   els.liquidationDetailButton.addEventListener("click", openCalculationDialog);
   els.closeCalculationDialog.addEventListener("click", () => els.calculationDialog.close());
   els.calculationDialog.addEventListener("click", (event) => {
@@ -151,23 +154,26 @@ function renderRisk(data) {
   const input = data.input;
   const collateral = data.reserves[input.collateralSymbol];
   const debt = data.reserves[input.debtSymbol];
+  const relativeView = getRelativeView(data);
   const status = calc.status;
   document.body.dataset.risk = status;
   els.statusStrip.dataset.state = status;
   els.healthFactor.textContent = calc.healthFactor == null ? "∞" : formatNumber(calc.healthFactor, 3);
   els.riskLabel.textContent = riskLabel(calc.status, calc.healthFactor);
-  els.relativePairLabel.textContent = `${input.debtSymbol} / ${input.collateralSymbol} 清算价`;
-  els.liquidationRelativePrice.textContent = calc.liquidationDebtToCollateralPrice == null
+  els.relativePairLabel.textContent = `${relativeView.baseSymbol} / ${relativeView.quoteSymbol} 清算价`;
+  els.liquidationRelativePrice.textContent = relativeView.liquidationRelative == null
     ? "--"
-    : formatNumber(calc.liquidationDebtToCollateralPrice, 6);
-  els.liquidationDetailButton.disabled = calc.liquidationDebtToCollateralPrice == null;
-  els.liquidationDetailButton.setAttribute("aria-label", `${input.debtSymbol} 对 ${input.collateralSymbol} 清算价计算过程`);
-  els.currentRelativePrice.textContent = calc.currentDebtToCollateralPrice == null
+    : formatNumber(relativeView.liquidationRelative, 6);
+  els.relativeDirectionButton.disabled = relativeView.liquidationRelative == null;
+  els.relativeDirectionButton.setAttribute("aria-label", `切换为 ${relativeView.nextBaseSymbol} 对 ${relativeView.nextQuoteSymbol} 清算价`);
+  els.liquidationDetailButton.disabled = relativeView.liquidationRelative == null;
+  els.liquidationDetailButton.setAttribute("aria-label", `${relativeView.baseSymbol} 对 ${relativeView.quoteSymbol} 清算价计算过程`);
+  els.currentRelativePrice.textContent = relativeView.currentRelative == null
     ? "--"
-    : formatNumber(calc.currentDebtToCollateralPrice, 6);
-  els.priceBuffer.textContent = calc.debtRelativePriceBufferPct == null
+    : formatNumber(relativeView.currentRelative, 6);
+  els.priceBuffer.textContent = relativeView.bufferPct == null
     ? "--"
-    : `${formatNumber(calc.debtRelativePriceBufferPct, 2)}%`;
+    : `${formatNumber(relativeView.bufferPct, 2)}%`;
   els.maxBorrow.textContent = formatAsset(calc.maxBorrowAmount, input.debtSymbol);
   els.targetBorrow.textContent = formatAsset(calc.targetDebtAmount, input.debtSymbol);
   els.debtValue.textContent = formatUsd(calc.debtValueUsd);
@@ -206,18 +212,27 @@ function openCalculationDialog() {
   }
 }
 
+function toggleRelativeDirection() {
+  state.relativeDirection = state.relativeDirection === "debt-collateral" ? "collateral-debt" : "debt-collateral";
+  saveDraft();
+  if (state.lastData) {
+    renderRisk(state.lastData);
+  }
+}
+
 function renderCalculationDetails(data) {
   const calc = data.calculation;
   const input = data.input;
   const collateral = data.reserves[input.collateralSymbol];
   const debt = data.reserves[input.debtSymbol];
+  const relativeView = getRelativeView(data);
   const collateralAmount = Number(input.collateralAmount);
   const debtAmount = Number(input.debtAmount);
   const liquidationThreshold = collateral.liquidationThresholdBps / 10000;
-  const liquidationRelative = calc.liquidationDebtToCollateralPrice;
-  const currentRelative = calc.currentDebtToCollateralPrice;
+  const liquidationRelative = relativeView.liquidationRelative;
+  const currentRelative = relativeView.currentRelative;
   const healthFactor = calc.healthFactor;
-  const buffer = calc.debtRelativePriceBufferPct;
+  const buffer = relativeView.bufferPct;
 
   if (!Number.isFinite(debtAmount) || debtAmount <= 0 || liquidationRelative == null) {
     els.calculationDetail.innerHTML = `<p class="dialog-note">当前没有有效借款，暂时没有清算相对价。</p>`;
@@ -226,10 +241,14 @@ function renderCalculationDetails(data) {
 
   const collateralSymbol = escapeHtml(input.collateralSymbol);
   const debtSymbol = escapeHtml(input.debtSymbol);
-  const formulaLine = `${formatFormulaNumber(collateralAmount)} × ${formatPercent(liquidationThreshold)} ÷ ${formatFormulaNumber(debtAmount)}`;
+  const baseSymbol = escapeHtml(relativeView.baseSymbol);
+  const quoteSymbol = escapeHtml(relativeView.quoteSymbol);
+  const formulaLine = relativeView.direction === "debt-collateral"
+    ? `${formatFormulaNumber(collateralAmount)} × ${formatPercent(liquidationThreshold)} ÷ ${formatFormulaNumber(debtAmount)}`
+    : `${formatFormulaNumber(debtAmount)} ÷ (${formatFormulaNumber(collateralAmount)} × ${formatPercent(liquidationThreshold)})`;
   const hfCheck = currentRelative == null || healthFactor == null
     ? "--"
-    : `${formatFormulaNumber(liquidationRelative, 6)} ÷ ${formatFormulaNumber(currentRelative, 6)} = ${formatFormulaNumber(healthFactor, 6)}`;
+    : `${relativeView.hfCheckLeft} = ${formatFormulaNumber(healthFactor, 6)}`;
 
   els.calculationDetail.innerHTML = `
     <div class="formula-box">
@@ -237,8 +256,8 @@ function renderCalculationDetails(data) {
       <strong>HF = 抵押价值 × 清算阈值 ÷ 借款价值 = 1</strong>
     </div>
     <div class="formula-box">
-      <span>${debtSymbol} / ${collateralSymbol} 清算价</span>
-      <strong>抵押数量 × 清算阈值 ÷ 借款数量</strong>
+      <span>${baseSymbol} / ${quoteSymbol} 清算价</span>
+      <strong>${escapeHtml(relativeView.formulaText)}</strong>
     </div>
     <div class="calculation-rows">
       ${detailRow("抵押数量", `${formatFormulaNumber(collateralAmount)} ${collateralSymbol}`)}
@@ -246,17 +265,55 @@ function renderCalculationDetails(data) {
       ${detailRow("清算阈值", `${formatPercent(liquidationThreshold)}，来自 Aave ${collateralSymbol} 抵押参数`)}
       ${detailRow("代入公式", formulaLine)}
       ${detailRow("清算相对价", formatFormulaNumber(liquidationRelative, 6))}
-      ${detailRow("当前相对价", `${formatFormulaNumber(currentRelative, 6)} = ${debtSymbol} Oracle ÷ ${collateralSymbol} Oracle`)}
+      ${detailRow("当前相对价", `${formatFormulaNumber(currentRelative, 6)} = ${baseSymbol} Oracle ÷ ${quoteSymbol} Oracle`)}
       ${detailRow("当前缓冲", buffer == null ? "--" : `${formatFormulaNumber(buffer, 2)}%`)}
       ${detailRow("HF 校验", hfCheck)}
     </div>
     <p class="dialog-note">
-      这个数表示 ${debtSymbol} 相对 ${collateralSymbol} 涨到 ${formatFormulaNumber(liquidationRelative, 6)} 时，HF 会到 1。清算奖励影响清算人的折价，不参与这条触发价公式。
+      ${escapeHtml(relativeView.explanation)}清算奖励影响清算人的折价，不参与这条触发价公式。
     </p>
     <p class="dialog-note muted">
       当前价格来源：${collateralSymbol} ${escapeHtml(formatPriceSource(collateral))}，${debtSymbol} ${escapeHtml(formatPriceSource(debt))}。
     </p>
   `;
+}
+
+function getRelativeView(data) {
+  const calc = data.calculation;
+  const input = data.input;
+  const useCollateralDebt = state.relativeDirection === "collateral-debt";
+  const liquidationRelative = useCollateralDebt
+    ? calc.liquidationCollateralToDebtPrice
+    : calc.liquidationDebtToCollateralPrice;
+  const currentRelative = useCollateralDebt
+    ? calc.currentCollateralToDebtPrice
+    : calc.currentDebtToCollateralPrice;
+  const bufferPct = useCollateralDebt
+    ? calc.collateralRelativePriceBufferPct
+    : calc.debtRelativePriceBufferPct;
+  const baseSymbol = useCollateralDebt ? input.collateralSymbol : input.debtSymbol;
+  const quoteSymbol = useCollateralDebt ? input.debtSymbol : input.collateralSymbol;
+  const nextBaseSymbol = useCollateralDebt ? input.debtSymbol : input.collateralSymbol;
+  const nextQuoteSymbol = useCollateralDebt ? input.collateralSymbol : input.debtSymbol;
+  return {
+    direction: useCollateralDebt ? "collateral-debt" : "debt-collateral",
+    baseSymbol,
+    quoteSymbol,
+    nextBaseSymbol,
+    nextQuoteSymbol,
+    liquidationRelative,
+    currentRelative,
+    bufferPct,
+    formulaText: useCollateralDebt
+      ? "借款数量 ÷ (抵押数量 × 清算阈值)"
+      : "抵押数量 × 清算阈值 ÷ 借款数量",
+    hfCheckLeft: useCollateralDebt
+      ? `${formatFormulaNumber(currentRelative, 6)} ÷ ${formatFormulaNumber(liquidationRelative, 6)}`
+      : `${formatFormulaNumber(liquidationRelative, 6)} ÷ ${formatFormulaNumber(currentRelative, 6)}`,
+    explanation: useCollateralDebt
+      ? `这个数表示 ${baseSymbol} 相对 ${quoteSymbol} 跌到 ${formatFormulaNumber(liquidationRelative, 6)} 时，HF 会到 1。`
+      : `这个数表示 ${baseSymbol} 相对 ${quoteSymbol} 涨到 ${formatFormulaNumber(liquidationRelative, 6)} 时，HF 会到 1。`
+  };
 }
 
 function detailRow(label, value) {
@@ -505,6 +562,9 @@ function hydrateLocalDraft() {
     if (draft.targetHealthFactor != null) els.targetHealthFactor.value = draft.targetHealthFactor;
     if (draft.collateralPriceUsd != null) els.collateralPriceUsd.value = draft.collateralPriceUsd;
     if (draft.debtPriceUsd != null) els.debtPriceUsd.value = draft.debtPriceUsd;
+    if (draft.relativeDirection === "debt-collateral" || draft.relativeDirection === "collateral-debt") {
+      state.relativeDirection = draft.relativeDirection;
+    }
     if (draft.positionId) state.currentPositionId = draft.positionId;
   } catch {
     localStorage.removeItem("aave-liquidation-draft");
@@ -522,7 +582,8 @@ function saveDraft() {
     debtAmount: els.debtAmount.value,
     targetHealthFactor: els.targetHealthFactor.value,
     collateralPriceUsd: els.collateralPriceUsd.value,
-    debtPriceUsd: els.debtPriceUsd.value
+    debtPriceUsd: els.debtPriceUsd.value,
+    relativeDirection: state.relativeDirection
   }));
 }
 

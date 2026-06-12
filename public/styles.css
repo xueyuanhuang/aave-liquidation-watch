@@ -210,6 +210,13 @@ h2 {
   padding: 16px;
 }
 
+.relative-price-box {
+  display: grid;
+  align-content: start;
+  min-width: 0;
+}
+
+.relative-direction-button,
 .relative-price-button {
   min-width: 0;
   border: 0;
@@ -220,20 +227,46 @@ h2 {
   text-align: left;
 }
 
+.relative-direction-button {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 6px;
+}
+
+.direction-icon {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--green);
+  font-size: 13px;
+  font-weight: 900;
+  line-height: 1;
+}
+
+.relative-price-button {
+  justify-self: start;
+}
+
+.relative-direction-button:focus-visible,
 .relative-price-button:focus-visible {
   outline: 3px solid rgba(15, 143, 103, 0.24);
   outline-offset: 5px;
 }
 
+.relative-direction-button:disabled,
 .relative-price-button:disabled {
   cursor: default;
 }
 
+.relative-direction-button:not(:disabled):hover .metric-label,
 .relative-price-button:not(:disabled):hover .relative-price {
   color: var(--green);
 }
 
-.relative-price-button .metric-label,
 .relative-price-button .relative-price {
   display: block;
 }
